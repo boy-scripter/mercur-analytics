@@ -1,7 +1,15 @@
 import type { SubscriberArgs, SubscriberConfig } from "@medusajs/framework"
 import { ContainerRegistrationKeys, Modules } from "@medusajs/framework/utils"
+import { buildExportFailedEmail } from "../lib/export-email"
 import { ANALYTICS_EXPORT_EVENT, type AnalyticsExportEventPayload } from "../lib/export-events"
+import { resolveExportRecipient } from "../lib/export-recipient"
 import { exportAnalyticsWorkflow } from "../workflows/export-analytics"
+
+/** Workflow errors are serialized to plain objects, so `instanceof Error` would miss them. */
+function toMessage(err: unknown): string {
+  const hasMessage = typeof err === "object" && err !== null && "message" in err
+  return hasMessage && typeof err.message === "string" ? err.message : "Unknown export error"
+}
 
 export default async function analyticsExportSubscriber({
   event: { data },
@@ -12,29 +20,26 @@ export default async function analyticsExportSubscriber({
   try {
     const { result } = await exportAnalyticsWorkflow(container).run({ input: data })
     logger.info(
-      `[mercur-analytics] Export ${data.export_id} (${data.dataset}, ${data.scope}) completed: ${result.filename} (${result.rowCount} rows)`
+      `[mercur-analytics] Export ${data.export_id} (${data.dataset}, ${data.scope}) emailed: ${result.filename} (${result.rowCount} rows)`
     )
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Unknown export error"
-    logger.error(`[mercur-analytics] Export ${data.export_id} failed: ${message}`)
+    logger.error(`[mercur-analytics] Export ${data.export_id} failed: ${toMessage(err)}`)
 
     try {
-      const notificationModule = container.resolve(Modules.NOTIFICATION)
-      await notificationModule.createNotifications({
-        to: data.requested_by ?? data.forced_seller_id ?? "",
-        channel: "feed",
-        template: data.scope === "vendor" ? "vendor-analytics-export" : "admin-ui",
-        data: {
-          title: "Analytics CSV export failed",
-          description: `Export ${data.export_id} (${data.dataset}) failed: ${message}`,
-          export_id: data.export_id,
-          scope: data.scope,
-          seller_id: data.forced_seller_id ?? null,
-          error: message,
-        },
+      const to = await resolveExportRecipient(container, data.scope, data.requested_by)
+      await container.resolve(Modules.NOTIFICATION).createNotifications({
+        to,
+        channel: "email",
+        template: "analytics-export-failed",
+        trigger_type: ANALYTICS_EXPORT_EVENT,
+        idempotency_key: `${data.export_id}:failed`,
+        data: { export_id: data.export_id, dataset: data.dataset },
+        content: buildExportFailedEmail(data.dataset, data.export_id),
       })
-    } catch {
-      // Avoid masking the original error if the feed provider is not configured.
+    } catch (emailErr) {
+      logger.error(
+        `[mercur-analytics] Could not email the failure of export ${data.export_id}: ${toMessage(emailErr)}. Check that a notification provider is configured for the "email" channel.`
+      )
     }
   }
 }

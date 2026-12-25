@@ -610,6 +610,7 @@ export async function computeAnalytics(
   let returnedOrdersCount = 0
   let canceledOrdersCount = 0
   let inProgressOrdersCount = 0
+  let deliveredNotReturnedCount = 0
 
   for (const order of currencyOrders) {
     const orderBucketKey = toBucketKey(order.createdAt, range.granularity)
@@ -645,7 +646,9 @@ export async function computeAnalytics(
       }
     } else if (order.status === "canceled") {
       canceledOrdersCount += 1
-    } else if (!order.isDelivered) {
+    } else if (order.isDelivered) {
+      deliveredNotReturnedCount += 1
+    } else {
       inProgressOrdersCount += 1
     }
 
@@ -716,8 +719,9 @@ export async function computeAnalytics(
     },
     timeseries,
     coupons: filteredCoupons,
+    // Each order has exactly one status here, so the segments add up to total_orders.
     status_breakdown: {
-      delivered: totalDelivered,
+      delivered: deliveredNotReturnedCount,
       returned: returnedOrdersCount,
       canceled: canceledOrdersCount,
       in_progress: inProgressOrdersCount,

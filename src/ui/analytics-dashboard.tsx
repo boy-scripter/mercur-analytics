@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react"
-import { useMutation, useQuery } from "@tanstack/react-query"
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query"
 import {
   Badge,
   Button,
@@ -32,6 +32,7 @@ import type {
 } from "../lib/api-types"
 import { CouponSavingsChart, DeliveredVsReturnsChart, StatusBreakdownBar } from "./charts"
 import { formatCurrency, formatNumber, formatPercent } from "./format"
+import { autoFitColumns, CHART_COLORS, TONES, type Tone } from "./theme"
 
 const PRESETS: readonly { readonly value: DateRangePreset; readonly label: string }[] = [
   { value: "7d", label: "7D" },
@@ -67,10 +68,8 @@ interface KpiCardProps {
   readonly value: string
   readonly hint: string
   readonly icon: ReactNode
-  readonly accentClass: string
-  readonly iconWrapClass: string
+  readonly tone: Tone
   readonly progressPercent: number
-  readonly progressBarClass: string
   readonly badge: {
     readonly text: string
     readonly color: "green" | "red" | "purple" | "blue" | "grey"
@@ -82,22 +81,21 @@ function KpiCard({
   value,
   hint,
   icon,
-  accentClass,
-  iconWrapClass,
+  tone,
   progressPercent,
-  progressBarClass,
   badge,
 }: KpiCardProps) {
   const clamped = Math.max(0, Math.min(100, progressPercent))
 
   return (
-    <Container className="relative flex min-w-0 flex-col justify-between gap-3 overflow-hidden p-4 shadow-sm transition-shadow hover:shadow-md">
-      <div className={`absolute inset-x-0 top-0 h-1 ${accentClass}`} />
+    <Container className="relative flex min-w-0 flex-col justify-between gap-3 overflow-hidden p-4">
+      <div className="absolute inset-x-0 top-0 h-1" style={{ backgroundColor: tone.solid }} />
 
       <div className="flex items-start justify-between gap-2 pt-0.5">
         <div className="flex items-center gap-2 min-w-0">
           <div
-            className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${iconWrapClass}`}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+            style={{ backgroundColor: tone.soft, color: tone.solid }}
           >
             {icon}
           </div>
@@ -113,7 +111,8 @@ function KpiCard({
       <div className="flex flex-col gap-1 min-w-0">
         <Heading
           level="h2"
-          className="text-xl font-semibold tracking-tight tabular-nums truncate sm:text-2xl"
+          className="tabular-nums truncate"
+          style={{ fontSize: 22, lineHeight: "30px" }}
         >
           {value}
         </Heading>
@@ -122,10 +121,13 @@ function KpiCard({
         </Text>
       </div>
 
-      <div className="bg-ui-bg-subtle h-1.5 w-full overflow-hidden rounded-full">
+      <div
+        className="h-1.5 w-full overflow-hidden rounded-full"
+        style={{ backgroundColor: CHART_COLORS.track }}
+      >
         <div
-          className={`h-full rounded-full transition-all duration-300 ${progressBarClass}`}
-          style={{ width: `${clamped}%` }}
+          className="h-full rounded-full"
+          style={{ width: `${clamped}%`, backgroundColor: tone.solid }}
         />
       </div>
     </Container>
@@ -144,7 +146,6 @@ export function AnalyticsDashboard({
   const [couponCode, setCouponCode] = useState<string>(ALL_VALUE)
   const [currencyCode, setCurrencyCode] = useState<string>(ALL_VALUE)
   const [sellerId, setSellerId] = useState<string>(ALL_VALUE)
-  const [exportNotice, setExportNotice] = useState<string | null>(null)
 
   const hasActiveFilters =
     preset !== "30d" ||
@@ -178,14 +179,15 @@ export function AnalyticsDashboard({
     queryFn: () => fetchOverview(queryParams),
     staleTime: 60 * 1000,
     refetchOnWindowFocus: false,
+    // Keep the current charts on screen while a filter change loads.
+    placeholderData: keepPreviousData,
   })
 
   const exportMutation = useMutation({
     mutationFn: (dataset: AnalyticsExportDataset) =>
       requestExport({ ...queryParams, dataset }),
     onSuccess: (response) => {
-      setExportNotice(response.message)
-      toast.success("CSV export queued", {
+      toast.success("CSV export on its way", {
         description: response.message,
       })
     },
@@ -210,8 +212,8 @@ export function AnalyticsDashboard({
       : 0
 
   return (
-    <div className="flex flex-col gap-5 pb-10 pt-2">
-      <Container className="flex flex-col gap-5 p-5 sm:p-6">
+    <div className="flex flex-col gap-4 pb-8 pt-2">
+      <Container className="flex flex-col gap-4 p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <div className="bg-ui-bg-subtle border-ui-border-base flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border text-ui-fg-base">
@@ -251,34 +253,23 @@ export function AnalyticsDashboard({
                   isLoading={exportMutation.isPending}
                 >
                   <ArrowDownTray />
-                  Export CSV
+                  Email CSV
                 </Button>
               </DropdownMenu.Trigger>
               <DropdownMenu.Content align="end">
                 <DropdownMenu.Item onClick={() => exportMutation.mutate("overview")}>
-                  Overview Time Series (.csv)
+                  Overview Time Series (CSV)
                 </DropdownMenu.Item>
                 <DropdownMenu.Item onClick={() => exportMutation.mutate("orders")}>
-                  Orders Breakdown (.csv)
+                  Orders Breakdown (CSV)
                 </DropdownMenu.Item>
                 <DropdownMenu.Item onClick={() => exportMutation.mutate("coupons")}>
-                  Coupon Performance (.csv)
+                  Coupon Performance (CSV)
                 </DropdownMenu.Item>
               </DropdownMenu.Content>
             </DropdownMenu>
           </div>
         </div>
-
-        {exportNotice ? (
-          <div className="bg-emerald-500/10 border-emerald-500/30 flex items-center justify-between gap-3 rounded-lg border px-4 py-2.5">
-            <Text size="small" className="text-ui-fg-base">
-              {exportNotice}
-            </Text>
-            <Button variant="transparent" size="small" onClick={() => setExportNotice(null)}>
-              Dismiss
-            </Button>
-          </div>
-        ) : null}
 
         <div className="flex flex-wrap items-center gap-3 border-t border-ui-border-base pt-4">
           <div className="bg-ui-bg-subtle border-ui-border-base inline-flex h-8 items-center gap-0.5 rounded-lg border p-0.5">
@@ -289,7 +280,7 @@ export function AnalyticsDashboard({
                 onClick={() => setPreset(item.value)}
                 className={`inline-flex h-full items-center justify-center rounded-md px-3 text-xs font-medium leading-none transition-all ${
                   preset === item.value
-                    ? "bg-ui-bg-base text-ui-fg-base shadow-sm"
+                    ? "bg-ui-bg-base text-ui-fg-base shadow-borders-base"
                     : "text-ui-fg-subtle hover:text-ui-fg-base"
                 }`}
               >
@@ -320,7 +311,7 @@ export function AnalyticsDashboard({
             </div>
           ) : null}
 
-          <div className="w-28">
+          <div style={{ width: 120 }}>
             <Select
               size="small"
               value={granularity}
@@ -342,7 +333,7 @@ export function AnalyticsDashboard({
             </Select>
           </div>
 
-          <div className="w-40">
+          <div style={{ width: 160 }}>
             <Select value={couponCode} onValueChange={setCouponCode} size="small">
               <Select.Trigger>
                 <Select.Value placeholder="All Coupons" />
@@ -359,7 +350,7 @@ export function AnalyticsDashboard({
           </div>
 
           {availableCurrencies.length > 1 ? (
-            <div className="w-28">
+            <div style={{ width: 120 }}>
               <Select value={currencyCode} onValueChange={setCurrencyCode} size="small">
                 <Select.Trigger>
                   <Select.Value placeholder={activeCurrency.toUpperCase()} />
@@ -379,7 +370,7 @@ export function AnalyticsDashboard({
           ) : null}
 
           {scope === "admin" && sellers.length > 0 ? (
-            <div className="w-44">
+            <div style={{ width: 180 }}>
               <Select value={sellerId} onValueChange={setSellerId} size="small">
                 <Select.Trigger>
                   <Select.Value placeholder="All Sellers" />
@@ -405,35 +396,43 @@ export function AnalyticsDashboard({
       </Container>
 
       {isError ? (
-        <Container className="p-5">
+        <Container className="flex flex-wrap items-center justify-between gap-3 p-5">
           <Text size="small" className="text-ui-fg-error">
             {toErrorMessage(error)}
           </Text>
+          <Button
+            variant="secondary"
+            size="small"
+            onClick={() => void refetch()}
+            isLoading={isFetching}
+          >
+            Try again
+          </Button>
         </Container>
       ) : null}
 
-      {isLoading || !data ? (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      {isLoading ? (
+        <div className="grid gap-4" style={autoFitColumns(220)}>
           {[0, 1, 2, 3].map((i) => (
             <Container key={i} className="h-32 animate-pulse p-4">
               <div className="bg-ui-bg-subtle h-4 w-24 rounded" />
-              <div className="bg-ui-bg-subtle mt-4 h-7 w-28 rounded" />
+              <div className="bg-ui-bg-subtle mt-4 h-7 w-24 rounded" />
               <div className="bg-ui-bg-subtle mt-4 h-1.5 w-full rounded-full" />
             </Container>
           ))}
         </div>
-      ) : (
+      ) : null}
+
+      {data ? (
         <>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div className="grid gap-4" style={autoFitColumns(220)}>
             <KpiCard
               label="Total Delivered"
               value={formatNumber(data.kpis.total_delivered)}
               hint={`${formatNumber(data.kpis.total_orders)} total orders`}
-              icon={<CheckCircleSolid className="text-emerald-600" />}
-              accentClass="bg-emerald-500"
-              iconWrapClass="bg-emerald-500/10"
+              icon={<CheckCircleSolid />}
+              tone={TONES.green}
               progressPercent={data.kpis.delivery_rate}
-              progressBarClass="bg-emerald-500"
               badge={{
                 text: formatPercent(data.kpis.delivery_rate),
                 color: "green",
@@ -443,11 +442,9 @@ export function AnalyticsDashboard({
               label="Total Returns"
               value={formatNumber(data.kpis.total_returns)}
               hint={`Value: ${formatCurrency(data.kpis.total_return_value, activeCurrency)}`}
-              icon={<ArrowUturnLeft className="text-rose-600" />}
-              accentClass="bg-rose-500"
-              iconWrapClass="bg-rose-500/10"
+              icon={<ArrowUturnLeft />}
+              tone={TONES.red}
               progressPercent={data.kpis.return_rate}
-              progressBarClass="bg-rose-500"
               badge={{
                 text: formatPercent(data.kpis.return_rate),
                 color: "red",
@@ -461,11 +458,9 @@ export function AnalyticsDashboard({
               }
               value={formatCurrency(data.kpis.total_coupon_savings, activeCurrency)}
               hint={`${formatNumber(data.kpis.coupon_orders_count)} orders · avg ${formatCurrency(data.kpis.avg_coupon_saving, activeCurrency)}`}
-              icon={<ReceiptPercent className="text-violet-600" />}
-              accentClass="bg-violet-500"
-              iconWrapClass="bg-violet-500/10"
+              icon={<ReceiptPercent />}
+              tone={TONES.purple}
               progressPercent={data.kpis.coupon_usage_rate}
-              progressBarClass="bg-violet-500"
               badge={{
                 text: `${formatPercent(data.kpis.coupon_usage_rate)} used`,
                 color: "purple",
@@ -475,11 +470,9 @@ export function AnalyticsDashboard({
               label="Net Revenue"
               value={formatCurrency(data.kpis.net_revenue, activeCurrency)}
               hint={`Gross: ${formatCurrency(data.kpis.gross_revenue, activeCurrency)}`}
-              icon={<CurrencyDollar className="text-blue-600" />}
-              accentClass="bg-blue-500"
-              iconWrapClass="bg-blue-500/10"
+              icon={<CurrencyDollar />}
+              tone={TONES.blue}
               progressPercent={netRatio}
-              progressBarClass="bg-blue-500"
               badge={{
                 text: `${formatPercent(netRatio)} net`,
                 color: "blue",
@@ -487,8 +480,8 @@ export function AnalyticsDashboard({
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <Container className="flex flex-col gap-2 p-5 sm:p-6">
+          <div className="grid gap-4" style={autoFitColumns(420)}>
+            <Container className="flex flex-col gap-2 p-6">
               <Heading level="h2">Delivered vs. Returns</Heading>
               <Text size="small" className="text-ui-fg-subtle mb-1">
                 Core fulfillment deliveries compared with non-canceled returns.
@@ -496,7 +489,7 @@ export function AnalyticsDashboard({
               <DeliveredVsReturnsChart data={data.timeseries} />
             </Container>
 
-            <Container className="flex flex-col gap-2 p-5 sm:p-6">
+            <Container className="flex flex-col gap-2 p-6">
               <Heading level="h2">
                 {data.applied_filters.coupon_code
                   ? `Coupon Savings: ${data.applied_filters.coupon_code}`
@@ -509,7 +502,7 @@ export function AnalyticsDashboard({
             </Container>
           </div>
 
-          <Container className="flex flex-col gap-3 p-5 sm:p-6">
+          <Container className="flex flex-col gap-3 p-6">
             <div className="flex items-center justify-between gap-2">
               <Heading level="h2">Order Status Breakdown</Heading>
               <Text size="xsmall" className="text-ui-fg-muted tabular-nums">
@@ -544,7 +537,7 @@ export function AnalyticsDashboard({
             </div>
 
             {data.coupons.length === 0 ? (
-              <div className="px-6 py-10 text-center">
+              <div className="px-6 py-8 text-center">
                 <Text size="small" className="text-ui-fg-subtle">
                   No coupon usage found for the selected filters.
                 </Text>
@@ -556,7 +549,7 @@ export function AnalyticsDashboard({
                     <Table.Row>
                       <Table.HeaderCell>Coupon Code</Table.HeaderCell>
                       <Table.HeaderCell className="text-right">Orders</Table.HeaderCell>
-                      <Table.HeaderCell className="min-w-[180px] text-right">
+                      <Table.HeaderCell className="text-right" style={{ minWidth: 180 }}>
                         Total Savings
                       </Table.HeaderCell>
                       <Table.HeaderCell className="text-right">Avg Saving</Table.HeaderCell>
@@ -572,9 +565,7 @@ export function AnalyticsDashboard({
                       return (
                         <Table.Row
                           key={row.code}
-                          className={`cursor-pointer transition-colors ${
-                            isSelected ? "bg-violet-500/10" : ""
-                          }`}
+                          className={`cursor-pointer ${isSelected ? "bg-ui-bg-highlight" : ""}`}
                           onClick={() =>
                             setCouponCode(isSelected ? ALL_VALUE : row.code)
                           }
@@ -588,14 +579,17 @@ export function AnalyticsDashboard({
                             {formatNumber(row.orders_count)}
                           </Table.Cell>
                           <Table.Cell className="text-right">
-                            <div className="flex flex-col items-end gap-1">
+                            <div className="flex flex-col gap-1" style={{ alignItems: "flex-end" }}>
                               <span className="font-medium tabular-nums">
                                 {formatCurrency(row.total_savings, activeCurrency)}
                               </span>
-                              <div className="bg-ui-bg-subtle h-1 w-24 overflow-hidden rounded-full">
+                              <div
+                                className="h-1 overflow-hidden rounded-full"
+                                style={{ width: 96, backgroundColor: CHART_COLORS.track }}
+                              >
                                 <div
-                                  className="h-full rounded-full bg-violet-500"
-                                  style={{ width: `${sharePct}%` }}
+                                  className="h-full rounded-full"
+                                  style={{ width: `${sharePct}%`, backgroundColor: TONES.purple.solid }}
                                 />
                               </div>
                             </div>
@@ -626,7 +620,7 @@ export function AnalyticsDashboard({
             )}
           </Container>
         </>
-      )}
+      ) : null}
     </div>
   )
 }

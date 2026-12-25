@@ -3,6 +3,7 @@ import type { MedusaRequest, MedusaResponse } from "@medusajs/framework/http"
 import { Modules } from "@medusajs/framework/utils"
 import type { AnalyticsExportResponse } from "../../../../lib/api-types"
 import { ANALYTICS_EXPORT_EVENT, type AnalyticsExportEventPayload } from "../../../../lib/export-events"
+import { resolveExportRecipient } from "../../../../lib/export-recipient"
 import { getActorId, parseWithSchema } from "../../../../lib/http-utils"
 import { analyticsExportBodySchema } from "../../../../lib/schemas"
 import { getSellerId } from "../../../../lib/seller-context"
@@ -14,6 +15,9 @@ export async function POST(
   const sellerId = getSellerId(req)
   const body = parseWithSchema(analyticsExportBodySchema, req.body ?? {})
   const dataset = body.dataset ?? "overview"
+  const requestedBy = getActorId(req)
+  // Resolved before queueing, so a missing address is reported now instead of failing later.
+  const email = await resolveExportRecipient(req.scope, "vendor", requestedBy)
   const exportId = `exp_${crypto.randomBytes(8).toString("hex")}`
 
   const eventBus = req.scope.resolve(Modules.EVENT_BUS)
@@ -23,7 +27,7 @@ export async function POST(
     dataset,
     filters: body,
     forced_seller_id: sellerId,
-    requested_by: getActorId(req),
+    requested_by: requestedBy,
   }
 
   await eventBus.emit({
@@ -35,7 +39,6 @@ export async function POST(
     export_id: exportId,
     status: "queued",
     dataset,
-    message:
-      "Your CSV export is running in the background. You will receive a notification when it is ready to download.",
+    message: `Your CSV export is being prepared and will be emailed to ${email}.`,
   })
 }

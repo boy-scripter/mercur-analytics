@@ -2,6 +2,7 @@ import { useState } from "react"
 import { Text } from "@medusajs/ui"
 import type { AnalyticsTimeseriesPoint } from "../lib/api-types"
 import { formatCompactCurrency, formatCurrency, formatNumber } from "./format"
+import { autoFitColumns, CHART_COLORS, TONES } from "./theme"
 
 const CHART_WIDTH = 640
 const CHART_HEIGHT = 248
@@ -22,10 +23,32 @@ function getLabelStep(count: number): number {
   return Math.ceil(count / 8)
 }
 
-function tooltipAlignClass(xPct: number): string {
-  if (xPct > 68) return "-translate-x-full -ml-2"
-  if (xPct < 24) return "translate-x-0 ml-2"
-  return "-translate-x-1/2"
+/** Labels every nth bucket plus the last one, skipping a label that would collide with the last. */
+function isLabelVisible(idx: number, count: number, step: number): boolean {
+  const lastIdx = count - 1
+  if (idx === lastIdx) return true
+  return idx % step === 0 && lastIdx - idx >= step
+}
+
+/** Keeps very small non-zero values visible next to large ones. */
+function getBarHeight(value: number, chartMax: number, innerH: number): number {
+  return value > 0 ? Math.max(2, (value / chartMax) * innerH) : 0
+}
+
+function getTooltipStyle(xPct: number, minWidth: number) {
+  let transform = "translateX(-50%)"
+  if (xPct > 68) transform = "translateX(calc(-100% - 8px))"
+  if (xPct < 24) transform = "translateX(8px)"
+  return { left: `${xPct}%`, transform, minWidth }
+}
+
+function LegendDot({ color }: { readonly color: string }) {
+  return (
+    <span
+      className="inline-block shrink-0 rounded-full"
+      style={{ width: 10, height: 10, backgroundColor: color }}
+    />
+  )
 }
 
 interface DualSeriesChartProps {
@@ -46,8 +69,9 @@ export function DeliveredVsReturnsChart({ data }: DualSeriesChartProps) {
   const innerW = CHART_WIDTH - PADDING.left - PADDING.right
   const innerH = CHART_HEIGHT - PADDING.top - PADDING.bottom
   const groupW = data.length > 0 ? innerW / data.length : innerW
-  const barW = Math.max(4, Math.min(20, groupW * 0.34))
-  const gap = Math.max(1.5, barW * 0.18)
+  // Sized from the slot, so bars of neighbouring buckets never cover each other.
+  const barW = Math.min(20, groupW * 0.36)
+  const gap = barW * 0.2
   const labelStep = getLabelStep(data.length)
 
   const hovered = hoveredIdx !== null ? data[hoveredIdx] : undefined
@@ -61,7 +85,7 @@ export function DeliveredVsReturnsChart({ data }: DualSeriesChartProps) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-1.5">
-            <span className="inline-block h-2.5 w-2.5 rounded-sm bg-emerald-500" />
+            <LegendDot color={TONES.green.solid} />
             <Text size="xsmall" className="text-ui-fg-subtle">
               Delivered
             </Text>
@@ -70,7 +94,7 @@ export function DeliveredVsReturnsChart({ data }: DualSeriesChartProps) {
             </Text>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="inline-block h-2.5 w-2.5 rounded-sm bg-rose-500" />
+            <LegendDot color={TONES.red.solid} />
             <Text size="xsmall" className="text-ui-fg-subtle">
               Returns
             </Text>
@@ -89,21 +113,10 @@ export function DeliveredVsReturnsChart({ data }: DualSeriesChartProps) {
       <div className="relative w-full">
         <svg
           viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
-          className="block h-60 w-full"
+          className="block h-auto w-full"
           role="img"
           aria-label="Delivered versus returns chart"
         >
-          <defs>
-            <linearGradient id="mercur-delivered-grad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#10b981" stopOpacity="1" />
-              <stop offset="100%" stopColor="#059669" stopOpacity="0.72" />
-            </linearGradient>
-            <linearGradient id="mercur-returns-grad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#f43f5e" stopOpacity="1" />
-              <stop offset="100%" stopColor="#e11d48" stopOpacity="0.72" />
-            </linearGradient>
-          </defs>
-
           {ticks.map((tick) => {
             const y = PADDING.top + innerH - (tick / chartMax) * innerH
             return (
@@ -113,8 +126,7 @@ export function DeliveredVsReturnsChart({ data }: DualSeriesChartProps) {
                   x2={CHART_WIDTH - PADDING.right}
                   y1={y}
                   y2={y}
-                  stroke="currentColor"
-                  className="text-ui-border-base"
+                  style={{ stroke: CHART_COLORS.grid }}
                   strokeDasharray={tick === 0 ? undefined : "3 3"}
                 />
                 <text
@@ -133,8 +145,8 @@ export function DeliveredVsReturnsChart({ data }: DualSeriesChartProps) {
 
           {data.map((point, idx) => {
             const cx = PADDING.left + idx * groupW + groupW / 2
-            const deliveredH = (point.delivered / chartMax) * innerH
-            const returnsH = (point.returns / chartMax) * innerH
+            const deliveredH = getBarHeight(point.delivered, chartMax, innerH)
+            const returnsH = getBarHeight(point.returns, chartMax, innerH)
             const isHovered = hoveredIdx === idx
 
             return (
@@ -150,29 +162,28 @@ export function DeliveredVsReturnsChart({ data }: DualSeriesChartProps) {
                   width={groupW}
                   height={innerH}
                   rx={4}
-                  fill="currentColor"
-                  className="text-ui-bg-subtle-hover"
-                  opacity={isHovered ? 0.55 : 0}
+                  style={{ fill: CHART_COLORS.track }}
+                  opacity={isHovered ? 1 : 0}
                 />
                 <rect
                   x={cx - barW - gap / 2}
                   y={PADDING.top + innerH - deliveredH}
                   width={barW}
-                  height={Math.max(0, deliveredH)}
-                  rx={3}
-                  fill="url(#mercur-delivered-grad)"
+                  height={deliveredH}
+                  rx={Math.min(3, barW / 2)}
+                  style={{ fill: TONES.green.solid }}
                   opacity={hoveredIdx === null || isHovered ? 1 : 0.4}
                 />
                 <rect
                   x={cx + gap / 2}
                   y={PADDING.top + innerH - returnsH}
                   width={barW}
-                  height={Math.max(0, returnsH)}
-                  rx={3}
-                  fill="url(#mercur-returns-grad)"
+                  height={returnsH}
+                  rx={Math.min(3, barW / 2)}
+                  style={{ fill: TONES.red.solid }}
                   opacity={hoveredIdx === null || isHovered ? 1 : 0.4}
                 />
-                {idx % labelStep === 0 || idx === data.length - 1 ? (
+                {isLabelVisible(idx, data.length, labelStep) ? (
                   <text
                     x={cx}
                     y={CHART_HEIGHT - 8}
@@ -191,8 +202,8 @@ export function DeliveredVsReturnsChart({ data }: DualSeriesChartProps) {
 
         {hovered ? (
           <div
-            className={`bg-ui-bg-base border-ui-border-base pointer-events-none absolute top-2 z-20 min-w-[144px] rounded-lg border px-3 py-2 shadow-lg transition-all duration-75 ${tooltipAlignClass(hoveredXPct)}`}
-            style={{ left: `${hoveredXPct}%` }}
+            className="bg-ui-bg-base border-ui-border-base pointer-events-none absolute top-2 z-10 rounded-lg border px-3 py-2 shadow-lg"
+            style={getTooltipStyle(hoveredXPct, 144)}
           >
             <Text size="xsmall" weight="plus" className="text-ui-fg-base mb-1 border-b border-ui-border-base pb-1">
               {hovered.label}
@@ -205,14 +216,14 @@ export function DeliveredVsReturnsChart({ data }: DualSeriesChartProps) {
                 </Text>
               </div>
               <div className="flex items-center justify-between gap-4">
-                <Text size="xsmall" className="text-emerald-600">Delivered</Text>
-                <Text size="xsmall" weight="plus" className="text-emerald-600">
+                <Text size="xsmall" style={{ color: TONES.green.text }}>Delivered</Text>
+                <Text size="xsmall" weight="plus" style={{ color: TONES.green.text }}>
                   {formatNumber(hovered.delivered)}
                 </Text>
               </div>
               <div className="flex items-center justify-between gap-4">
-                <Text size="xsmall" className="text-rose-600">Returns</Text>
-                <Text size="xsmall" weight="plus" className="text-rose-600">
+                <Text size="xsmall" style={{ color: TONES.red.text }}>Returns</Text>
+                <Text size="xsmall" weight="plus" style={{ color: TONES.red.text }}>
                   {formatNumber(hovered.returns)}
                 </Text>
               </div>
@@ -272,7 +283,7 @@ export function CouponSavingsChart({ data, currencyCode }: CouponSavingsChartPro
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-1.5">
-            <span className="inline-block h-2.5 w-2.5 rounded-full bg-violet-500" />
+            <LegendDot color={TONES.purple.solid} />
             <Text size="xsmall" className="text-ui-fg-subtle">
               Total
             </Text>
@@ -285,7 +296,7 @@ export function CouponSavingsChart({ data, currencyCode }: CouponSavingsChartPro
               <Text size="xsmall" className="text-ui-fg-muted">
                 Peak:
               </Text>
-              <Text size="xsmall" weight="plus" className="text-violet-600 tabular-nums">
+              <Text size="xsmall" weight="plus" className="tabular-nums" style={{ color: TONES.purple.text }}>
                 {peakPoint.label} ({formatCompactCurrency(peakPoint.coupon_savings, currencyCode)})
               </Text>
             </div>
@@ -301,17 +312,10 @@ export function CouponSavingsChart({ data, currencyCode }: CouponSavingsChartPro
       <div className="relative w-full">
         <svg
           viewBox={`0 0 ${CHART_WIDTH} ${CHART_HEIGHT}`}
-          className="block h-60 w-full"
+          className="block h-auto w-full"
           role="img"
           aria-label="Coupon savings over time chart"
         >
-          <defs>
-            <linearGradient id="mercur-coupon-area" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#8b5cf6" stopOpacity="0.32" />
-              <stop offset="100%" stopColor="#8b5cf6" stopOpacity="0.02" />
-            </linearGradient>
-          </defs>
-
           {ticks.map((tick, i) => {
             const y = PADDING.top + innerH - (tick / chartMax) * innerH
             return (
@@ -321,8 +325,7 @@ export function CouponSavingsChart({ data, currencyCode }: CouponSavingsChartPro
                   x2={CHART_WIDTH - PADDING.right}
                   y1={y}
                   y2={y}
-                  stroke="currentColor"
-                  className="text-ui-border-base"
+                  style={{ stroke: CHART_COLORS.grid }}
                   strokeDasharray={i === 0 ? undefined : "3 3"}
                 />
                 <text
@@ -341,11 +344,11 @@ export function CouponSavingsChart({ data, currencyCode }: CouponSavingsChartPro
 
           {points.length > 1 ? (
             <>
-              <path d={areaPath} fill="url(#mercur-coupon-area)" />
+              <path d={areaPath} style={{ fill: TONES.purple.solid }} opacity={0.15} />
               <path
                 d={linePath}
                 fill="none"
-                stroke="#7c3aed"
+                style={{ stroke: TONES.purple.solid }}
                 strokeWidth="2.5"
                 strokeLinejoin="round"
                 strokeLinecap="round"
@@ -359,7 +362,7 @@ export function CouponSavingsChart({ data, currencyCode }: CouponSavingsChartPro
               x2={hoveredEntry.x}
               y1={PADDING.top}
               y2={baselineY}
-              stroke="#7c3aed"
+              style={{ stroke: TONES.purple.solid }}
               strokeWidth="1"
               strokeDasharray="3 3"
               opacity={0.55}
@@ -387,11 +390,13 @@ export function CouponSavingsChart({ data, currencyCode }: CouponSavingsChartPro
                   cx={x}
                   cy={y}
                   r={isHovered ? 6 : point.coupon_savings > 0 ? 3.5 : 2}
-                  fill={isHovered ? "#7c3aed" : point.coupon_savings > 0 ? "#8b5cf6" : "#a1a1aa"}
-                  stroke="#ffffff"
+                  style={{
+                    fill: point.coupon_savings > 0 ? TONES.purple.solid : TONES.neutral.solid,
+                    stroke: CHART_COLORS.surface,
+                  }}
                   strokeWidth={isHovered ? 2.5 : 1.5}
                 />
-                {idx % labelStep === 0 || idx === data.length - 1 ? (
+                {isLabelVisible(idx, data.length, labelStep) ? (
                   <text
                     x={x}
                     y={CHART_HEIGHT - 8}
@@ -410,16 +415,16 @@ export function CouponSavingsChart({ data, currencyCode }: CouponSavingsChartPro
 
         {hoveredEntry ? (
           <div
-            className={`bg-ui-bg-base border-ui-border-base pointer-events-none absolute top-2 z-20 min-w-[164px] rounded-lg border px-3 py-2 shadow-lg transition-all duration-75 ${tooltipAlignClass(hoveredXPct)}`}
-            style={{ left: `${hoveredXPct}%` }}
+            className="bg-ui-bg-base border-ui-border-base pointer-events-none absolute top-2 z-10 rounded-lg border px-3 py-2 shadow-lg"
+            style={getTooltipStyle(hoveredXPct, 164)}
           >
             <Text size="xsmall" weight="plus" className="text-ui-fg-base mb-1 border-b border-ui-border-base pb-1">
               {hoveredEntry.point.label}
             </Text>
             <div className="flex flex-col gap-0.5 pt-0.5 tabular-nums">
               <div className="flex items-center justify-between gap-4">
-                <Text size="xsmall" className="text-violet-600">Savings</Text>
-                <Text size="xsmall" weight="plus" className="text-violet-600">
+                <Text size="xsmall" style={{ color: TONES.purple.text }}>Savings</Text>
+                <Text size="xsmall" weight="plus" style={{ color: TONES.purple.text }}>
                   {formatCurrency(hoveredEntry.point.coupon_savings, currencyCode)}
                 </Text>
               </div>
@@ -457,34 +462,22 @@ export function StatusBreakdownBar({
     {
       label: "Delivered",
       value: delivered,
-      color: "#10b981",
-      bar: "bg-emerald-500",
-      dot: "bg-emerald-500",
-      text: "text-emerald-600",
+      tone: TONES.green,
     },
     {
       label: "In Progress",
       value: inProgress,
-      color: "#3b82f6",
-      bar: "bg-blue-500",
-      dot: "bg-blue-500",
-      text: "text-blue-600",
+      tone: TONES.blue,
     },
     {
       label: "Returned",
       value: returned,
-      color: "#f43f5e",
-      bar: "bg-rose-500",
-      dot: "bg-rose-500",
-      text: "text-rose-600",
+      tone: TONES.red,
     },
     {
       label: "Canceled",
       value: canceled,
-      color: "#a1a1aa",
-      bar: "bg-zinc-400",
-      dot: "bg-zinc-400",
-      text: "text-zinc-500",
+      tone: TONES.neutral,
     },
   ] as const
 
@@ -496,17 +489,19 @@ export function StatusBreakdownBar({
   const activeSegment = segments.find((s) => s.label === activeLabel)
 
   return (
-    <div className="grid grid-cols-1 items-center gap-6 md:grid-cols-[200px_1fr]">
-      <div className="relative mx-auto flex h-40 w-40 items-center justify-center">
-        <svg viewBox="0 0 160 160" className="h-full w-full -rotate-90" role="img" aria-label="Order status donut chart">
+    <div className="flex flex-wrap items-center gap-6">
+      <div
+        className="relative mx-auto flex shrink-0 items-center justify-center"
+        style={{ width: 160, height: 160 }}
+      >
+        <svg viewBox="0 0 160 160" className="h-full w-full" style={{ transform: "rotate(-90deg)" }} role="img" aria-label="Order status donut chart">
           <circle
             cx="80"
             cy="80"
             r={radius}
             fill="none"
-            stroke="currentColor"
+            style={{ stroke: CHART_COLORS.track }}
             strokeWidth={strokeWidth}
-            className="text-ui-bg-subtle"
           />
           {total > 0
             ? segments.map((seg) => {
@@ -525,13 +520,13 @@ export function StatusBreakdownBar({
                     cy="80"
                     r={radius}
                     fill="none"
-                    stroke={seg.color}
+                    style={{ stroke: seg.tone.solid }}
                     strokeWidth={activeLabel === seg.label ? strokeWidth + 3 : strokeWidth}
                     strokeDasharray={`${Math.max(1, dash - 2)} ${circumference}`}
                     strokeDashoffset={-offset}
                     strokeLinecap="butt"
                     opacity={isActive ? 1 : 0.35}
-                    className="cursor-pointer transition-all duration-200"
+                    className="cursor-pointer"
                     onMouseEnter={() => setActiveLabel(seg.label)}
                     onMouseLeave={() => setActiveLabel(null)}
                   />
@@ -540,16 +535,19 @@ export function StatusBreakdownBar({
             : null}
         </svg>
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-          <span className="text-ui-fg-base text-2xl font-semibold tracking-tight tabular-nums">
+          <span
+            className="text-ui-fg-base font-medium tabular-nums"
+            style={{ fontSize: 24, lineHeight: "32px" }}
+          >
             {formatNumber(activeSegment ? activeSegment.value : total)}
           </span>
-          <span className="text-ui-fg-muted text-[11px] font-medium">
+          <span className="text-ui-fg-muted text-xs font-medium">
             {activeSegment ? activeSegment.label : "Total Orders"}
           </span>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <div className="grid flex-1 gap-3" style={{ ...autoFitColumns(200), minWidth: "min(100%, 280px)" }}>
         {segments.map((seg) => {
           const pct = total > 0 ? (seg.value / total) * 100 : 0
           const isActive = activeLabel === seg.label
@@ -558,24 +556,24 @@ export function StatusBreakdownBar({
               key={seg.label}
               onMouseEnter={() => setActiveLabel(seg.label)}
               onMouseLeave={() => setActiveLabel(null)}
-              className={`flex flex-col gap-2 rounded-xl border p-3.5 transition-all cursor-pointer ${
+              className={`flex flex-col gap-2 rounded-xl border p-3 cursor-pointer ${
                 isActive
                   ? "bg-ui-bg-subtle border-ui-border-strong shadow-sm"
-                  : "bg-ui-bg-base border-ui-border-base hover:bg-ui-bg-subtle/60"
+                  : "bg-ui-bg-base border-ui-border-base hover:bg-ui-bg-subtle-hover"
               }`}
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${seg.dot}`} />
+                  <LegendDot color={seg.tone.solid} />
                   <Text size="small" weight="plus" className="text-ui-fg-base truncate">
                     {seg.label}
                   </Text>
                 </div>
-                <Text size="xsmall" weight="plus" className={`${seg.text} tabular-nums`}>
+                <Text size="xsmall" weight="plus" className="tabular-nums" style={{ color: seg.tone.text }}>
                   {pct.toFixed(1)}%
                 </Text>
               </div>
-              <div className="flex items-baseline justify-between gap-2">
+              <div className="flex items-center justify-between gap-2">
                 <Text size="large" weight="plus" className="text-ui-fg-base tabular-nums">
                   {formatNumber(seg.value)}
                 </Text>
@@ -583,10 +581,13 @@ export function StatusBreakdownBar({
                   of {formatNumber(total)}
                 </Text>
               </div>
-              <div className="bg-ui-bg-subtle h-1.5 w-full overflow-hidden rounded-full">
+              <div
+                className="h-1.5 w-full overflow-hidden rounded-full"
+                style={{ backgroundColor: CHART_COLORS.track }}
+              >
                 <div
-                  className={`${seg.bar} h-full rounded-full transition-all duration-300`}
-                  style={{ width: `${pct}%` }}
+                  className="h-full rounded-full"
+                  style={{ width: `${pct}%`, backgroundColor: seg.tone.solid }}
                 />
               </div>
             </div>

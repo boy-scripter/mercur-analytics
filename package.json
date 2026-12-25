@@ -1,7 +1,7 @@
 {
   "name": "@acme/mercur-analytics",
   "version": "0.1.0",
-  "description": "Mercur analytics dashboard plugin for Admin and Vendor panels: delivered vs returns charts, coupon savings with filter, dynamic currency, and async CSV export with native feed notifications.",
+  "description": "Mercur analytics dashboard plugin for Admin and Vendor panels: delivered vs returns charts, coupon savings with filter, dynamic currency, and CSV export by email.",
   "license": "MIT",
   "files": [
     ".medusa/server",
