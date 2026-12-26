@@ -20,6 +20,7 @@ import {
   CheckCircleSolid,
   CurrencyDollar,
   ReceiptPercent,
+  Spinner,
 } from "@medusajs/icons"
 import type {
   AnalyticsExportDataset,
@@ -49,6 +50,7 @@ const GRANULARITIES: readonly { readonly value: AnalyticsGranularity; readonly l
 ]
 
 const ALL_VALUE = "__ALL__"
+const UPDATING_OPACITY = 0.35
 
 function toErrorMessage(err: unknown): string {
   if (err instanceof Error && err.message) {
@@ -134,6 +136,50 @@ function KpiCard({
   )
 }
 
+interface ResultsRegionProps {
+  readonly isUpdating: boolean
+  readonly children: ReactNode
+}
+
+/**
+ * Dims outdated results and shows a loading pill while new ones load. The layout stays in place, so
+ * filtering from the coupon table at the bottom of the page does not move the scroll position.
+ */
+function ResultsRegion({ isUpdating, children }: ResultsRegionProps) {
+  return (
+    <div className="relative" aria-busy={isUpdating}>
+      {/* Zero height so the pill floats over the results; sticky so it stays visible on scroll. */}
+      <div
+        role="status"
+        className="flex justify-center"
+        style={{ position: "sticky", top: 24, height: 0, zIndex: 10 }}
+      >
+        {isUpdating ? (
+          <div
+            className="bg-ui-bg-base text-ui-fg-base shadow-elevation-flyout flex items-center gap-2 rounded-full px-4"
+            style={{ height: 36, marginTop: 24, flexShrink: 0 }}
+          >
+            <Spinner className="animate-spin" />
+            <Text size="small" weight="plus">
+              Updating results…
+            </Text>
+          </div>
+        ) : null}
+      </div>
+      <div
+        className="flex flex-col gap-4"
+        style={{
+          opacity: isUpdating ? UPDATING_OPACITY : 1,
+          pointerEvents: isUpdating ? "none" : "auto",
+          transition: "opacity 150ms ease",
+        }}
+      >
+        {children}
+      </div>
+    </div>
+  )
+}
+
 export function AnalyticsDashboard({
   scope,
   fetchOverview,
@@ -179,7 +225,7 @@ export function AnalyticsDashboard({
     queryFn: () => fetchOverview(queryParams),
     staleTime: 60 * 1000,
     refetchOnWindowFocus: false,
-    // Keep the current charts on screen while a filter change loads.
+    // Keep the current charts on screen, dimmed by ResultsRegion, while a filter change loads.
     placeholderData: keepPreviousData,
   })
 
@@ -424,7 +470,7 @@ export function AnalyticsDashboard({
       ) : null}
 
       {data ? (
-        <>
+        <ResultsRegion isUpdating={isFetching}>
           <div className="grid gap-4" style={autoFitColumns(220)}>
             <KpiCard
               label="Total Delivered"
@@ -619,7 +665,7 @@ export function AnalyticsDashboard({
               </div>
             )}
           </Container>
-        </>
+        </ResultsRegion>
       ) : null}
     </div>
   )
