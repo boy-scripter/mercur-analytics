@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "@acme/mercur-analytics",
+      "name": "@xross-dev/mercur-analytics",
       "dependencies": {
         "zod": "^4.0.0",
       },

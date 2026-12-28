@@ -1,5 +1,5 @@
 {
-  "name": "@acme/mercur-analytics",
+  "name": "@xross-dev/mercur-analytics",
   "version": "0.1.0",
   "description": "Mercur analytics dashboard plugin for Admin and Vendor panels: delivered vs returns charts, coupon savings with filter, dynamic currency, and CSV export by email.",
   "license": "MIT",
@@ -73,5 +73,8 @@
   },
   "engines": {
     "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public"
   }
 }
