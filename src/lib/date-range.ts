@@ -2,11 +2,28 @@ import type { AnalyticsGranularity, DateRangePreset } from "./api-types"
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000
 
-const PRESET_DAYS: Readonly<Record<Exclude<DateRangePreset, "custom">, number>> = {
-  "7d": 7,
-  "30d": 30,
-  "90d": 90,
-  "365d": 365,
+const DEFAULT_PRESET = "30d"
+
+type RollingPreset = Exclude<DateRangePreset, "custom">
+
+interface PresetWindow {
+  readonly days: number
+  /** How many days before today the window ends. */
+  readonly endsDaysAgo: number
+}
+
+const PRESET_WINDOWS: Readonly<Record<RollingPreset, PresetWindow>> = {
+  today: { days: 1, endsDaysAgo: 0 },
+  yesterday: { days: 1, endsDaysAgo: 1 },
+  "7d": { days: 7, endsDaysAgo: 0 },
+  "30d": { days: 30, endsDaysAgo: 0 },
+  "90d": { days: 90, endsDaysAgo: 0 },
+  "365d": { days: 365, endsDaysAgo: 0 },
+}
+
+interface DateBounds {
+  readonly from: Date
+  readonly to: Date
 }
 
 export interface ResolvedDateRange {
@@ -47,6 +64,42 @@ function chooseDefaultGranularity(from: Date, to: Date): AnalyticsGranularity {
   return "month"
 }
 
+function startOfUtcDay(date: Date): Date {
+  const start = new Date(date)
+  start.setUTCHours(0, 0, 0, 0)
+  return start
+}
+
+function endOfUtcDay(date: Date): Date {
+  const end = new Date(date)
+  end.setUTCHours(23, 59, 59, 999)
+  return end
+}
+
+function subtractDays(date: Date, days: number): Date {
+  return new Date(date.getTime() - days * MS_PER_DAY)
+}
+
+function getPresetBounds(preset: RollingPreset, now: Date): DateBounds {
+  const { days, endsDaysAgo } = PRESET_WINDOWS[preset]
+  const to = endOfUtcDay(subtractDays(now, endsDaysAgo))
+  const from = startOfUtcDay(subtractDays(to, days - 1))
+  return { from, to }
+}
+
+/** A missing or invalid date falls back to the default preset's bound; reversed dates are swapped. */
+function getCustomBounds(
+  fromInput: string | undefined,
+  toInput: string | undefined,
+  now: Date
+): DateBounds {
+  const fallback = getPresetBounds(DEFAULT_PRESET, now)
+  const from = parseIsoDate(fromInput, fallback.from, false)
+  const to = parseIsoDate(toInput, fallback.to, true)
+  const isReversed = from.getTime() > to.getTime()
+  return isReversed ? { from: to, to: from } : { from, to }
+}
+
 export function resolveDateRange(input: {
   readonly preset?: DateRangePreset | undefined
   readonly from?: string | undefined
@@ -54,33 +107,14 @@ export function resolveDateRange(input: {
   readonly granularity?: AnalyticsGranularity | undefined
 }): ResolvedDateRange {
   const now = new Date()
-  const defaultTo = new Date(now)
-  defaultTo.setUTCHours(23, 59, 59, 999)
-
   const hasCustomDates = Boolean(input.from || input.to)
-  const preset: DateRangePreset =
-    input.preset ?? (hasCustomDates ? "custom" : "30d")
+  const defaultPreset = hasCustomDates ? "custom" : DEFAULT_PRESET
+  const preset: DateRangePreset = input.preset ?? defaultPreset
 
-  let from: Date
-  let to: Date
-
-  if (preset === "custom" && hasCustomDates) {
-    const fallbackFrom = new Date(defaultTo.getTime() - 29 * MS_PER_DAY)
-    fallbackFrom.setUTCHours(0, 0, 0, 0)
-    from = parseIsoDate(input.from, fallbackFrom, false)
-    to = parseIsoDate(input.to, defaultTo, true)
-    if (from.getTime() > to.getTime()) {
-      const swap = from
-      from = to
-      to = swap
-    }
-  } else {
-    const days = preset === "custom" ? 30 : PRESET_DAYS[preset]
-    to = defaultTo
-    from = new Date(defaultTo.getTime() - (days - 1) * MS_PER_DAY)
-    from.setUTCHours(0, 0, 0, 0)
-  }
-
+  const { from, to } =
+    preset === "custom"
+      ? getCustomBounds(input.from, input.to, now)
+      : getPresetBounds(preset, now)
   const granularity = input.granularity ?? chooseDefaultGranularity(from, to)
 
   return {

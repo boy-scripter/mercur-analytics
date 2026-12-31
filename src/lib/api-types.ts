@@ -1,4 +1,4 @@
-export type DateRangePreset = "7d" | "30d" | "90d" | "365d" | "custom"
+export type DateRangePreset = "today" | "yesterday" | "7d" | "30d" | "90d" | "365d" | "custom"
 
 export type AnalyticsGranularity = "day" | "week" | "month"
 

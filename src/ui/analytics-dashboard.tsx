@@ -36,6 +36,8 @@ import { formatCurrency, formatNumber, formatPercent } from "./format"
 import { autoFitColumns, CHART_COLORS, TONES, type Tone } from "./theme"
 
 const PRESETS: readonly { readonly value: DateRangePreset; readonly label: string }[] = [
+  { value: "today", label: "Today" },
+  { value: "yesterday", label: "Yesterday" },
   { value: "7d", label: "7D" },
   { value: "30d", label: "30D" },
   { value: "90d", label: "90D" },

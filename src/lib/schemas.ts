@@ -1,6 +1,6 @@
 import { z } from "zod"
 
-export const dateRangePresetSchema = z.enum(["7d", "30d", "90d", "365d", "custom"])
+export const dateRangePresetSchema = z.enum(["today", "yesterday", "7d", "30d", "90d", "365d", "custom"])
 export const granularitySchema = z.enum(["day", "week", "month"])
 export const exportDatasetSchema = z.enum(["overview", "orders", "coupons"])
 
